@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>AI 3D Sanal Stüdyo & Otomatik Arka Plan Silmeli Video Kaydedici</title>
+<style>
+  :root{
+    --accent:#00e0c6;
+    --panel-bg: rgba(15,17,24,0.82);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#05060a;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#eef2f6;}
+  #scene-canvas{position:fixed;inset:0;display:block;touch-action:none;}
+
+  #topbar{
+    position:fixed;top:0;left:0;right:0;z-index:20;
+    display:flex;align-items:center;justify-content:space-between;
+    padding:10px 12px;background:linear-gradient(180deg,rgba(0,0,0,.65),transparent);
+    pointer-events:none;
+  }
+  #topbar .title{font-size:13px;font-weight:600;letter-spacing:.3px;opacity:.9;pointer-events:auto;}
+  #topbar .badge{pointer-events:auto;font-size:11px;padding:4px 8px;border-radius:20px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.15);}
+
+  #hud{
+    position:fixed;left:0;right:0;bottom:0;z-index:20;
+    display:flex;flex-direction:column;gap:8px;
+    padding:10px 10px calc(10px + env(safe-area-inset-bottom));
+    max-height:62vh;overflow-y:auto;
+  }
+  .panel{
+    background:var(--panel-bg);
+    backdrop-filter: blur(10px);
+    border:1px solid rgba(255,255,255,.08);
+    border-radius:16px;padding:10px 12px;
+  }
+  .panel h3{margin:0 0 8px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:#9aa6b2;font-weight:600;}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
+  .btn{
+    appearance:none;border:1px solid rgba(255,255,255,.15);background:rgba(255,255,255,.06);
+    color:#eef2f6;padding:9px 12px;border-radius:12px;font-size:12.5px;font-weight:600;
+    cursor:pointer;display:flex;align-items:center;gap:6px;transition:.15s;white-space:nowrap;
+  }
+  .btn:active{transform:scale(.96);}
+  .btn.active{background:var(--accent);color:#04201c;border-color:var(--accent);}
+  .btn.danger{background:#ff4d5e;border-color:#ff4d5e;color:#2a0006;}
+  .btn.danger.active{background:#ff1f33;}
+  .btn.ghost{background:transparent;}
+  .btn.block{flex:1;justify-content:center;}
+  .btn.small{padding:7px 9px;font-size:11.5px;}
+  input[type=range]{flex:1;min-width:80px;accent-color:var(--accent);}
+  input[type=color]{width:36px;height:30px;border:none;border-radius:8px;background:none;padding:0;}
+  select{background:rgba(255,255,255,.08);color:#eef2f6;border:1px solid rgba(255,255,255,.15);border-radius:10px;padding:8px;font-size:12.5px;}
+  label.tiny{font-size:11px;color:#9aa6b2;min-width:60px;}
+  .hidden-input{display:none;}
+  #recDot{width:8px;height:8px;border-radius:50%;background:#ff3344;display:none;}
+  #recDot.on{display:inline-block;animation:pulse 1s infinite;}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+  #recTimer{font-size:11px;font-variant-numeric:tabular-nums;opacity:.85;}
+  #loadingOverlay{
+    position:fixed;inset:0;z-index:50;background:#05060a;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:14px;transition:opacity .4s;
+  }
+  #loadingOverlay .spinner{width:34px;height:34px;border:3px solid rgba(255,255,255,.15);border-top-color:var(--accent);border-radius:50%;animation:spin 1s linear infinite;}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  #loadingOverlay p{font-size:13px;color:#9aa6b2;}
+  #toast{
+    position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:60;
+    background:rgba(0,0,0,.85);padding:9px 16px;border-radius:10px;font-size:12.5px;
+    border:1px solid rgba(255,255,255,.15);opacity:0;pointer-events:none;transition:opacity .25s;
+  }
+  #toast.show{opacity:1;}
+  #downloadBar{display:none;}
+  #downloadBar.show{display:flex;}
+  .tabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;}
+  .tabs .btn{flex-shrink:0;}
+  video{display:none;}
+  #handle{position:fixed;left:50%;bottom:2px;transform:translateX(-50%);width:40px;height:4px;border-radius:3px;background:rgba(255,255,255,.3);z-index:21;}
+</style>
+</head>
+<body>
+
+<canvas id="scene-canvas"></canvas>
+
+<div id="topbar">
+  <div class="title">🎬 AI 3D Sanal Stüdyo</div>
+  <div class="badge"><span id="recDot"></span> <span id="recTimer">Hazır</span></div>
+</div>
+
+<div id="toast"></div>
+
+<div id="loadingOverlay">
+  <div class="spinner"></div>
+  <p id="loadingText">Stüdyo sahnesi ve AI arka plan silme modeli yükleniyor…</p>
+</div>
+
+<video id="camVideo" autoplay playsinline muted></video>
+<video id="fileVideo" playsinline></video>
+<canvas id="segCanvas" width="512" height="512"></canvas>
+
+<div id="hud">
+
+  <div class="panel">
+    <h3>Stüdyo Teması</h3>
+    <div class="tabs">
+      <button class="btn theme-btn active" data-theme="0">🖥️ Modern Tech & YouTube</button>
+      <button class="btn theme-btn" data-theme="1">🎙️ Lüks Podcast Odası</button>
+      <button class="btn theme-btn" data-theme="2">🏔️ Kapadokya Taş Kemer</button>
+    </div>
+    <div class="row" style="margin-top:8px;">
+      <label class="tiny">LED Rengi</label>
+      <input type="color" id="ledColor" value="#00e0c6">
+      <label class="tiny">Şiddet</label>
+      <input type="range" id="ledIntensity" min="0" max="5" step="0.1" value="2">
+      <button class="btn small" id="dollyBtn">🎥 Nefes Alan Kamera: Kapalı</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h3>Kendi Görüntüm (Yeşil Perdesiz)</h3>
+    <div class="row">
+      <button class="btn block" id="camBtn">🤳 Ön Kamerayı Aç</button>
+      <button class="btn block" id="fileBtn">🖼️ Galeriden Video Yükle</button>
+      <input type="file" id="fileInput" class="hidden-input" accept="video/*">
+    </div>
+    <div class="row" style="margin-top:8px;">
+      <label class="tiny">Konum</label>
+      <button class="btn small" id="posFrontBtn" class="active">Masa Önü</button>
+      <button class="btn small" id="posBackBtn">Masa Arkası</button>
+      <button class="btn small" id="stopPersonBtn">⏹️ Görüntüyü Kapat</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h3>Monitör Ekranlarına Logo / Görsel Yükle</h3>
+    <div class="row">
+      <button class="btn block small" id="monoLogo1Btn">🖼️ Monitör 1</button>
+      <button class="btn block small" id="monoLogo2Btn">🖼️ Monitör 2</button>
+      <input type="file" id="logoInput" class="hidden-input" accept="image/*">
+    </div>
+  </div>
+
+  <div class="panel">
+    <h3>Kayıt</h3>
+    <div class="row">
+      <button class="btn danger block" id="recordBtn">⏺️ Kaydı Başlat</button>
+      <a id="downloadLink" class="btn block" style="display:none;text-decoration:none;" download="sanal-studyo-video.webm">⬇️ Videoyu İndir</a>
+    </div>
+  </div>
+
+</div>
+
+<div id="handle"></div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/selfie_segmentation.js" crossorigin="anonymous"></script>
+
+<script type="module" src="./app.js"></script>
+
+</body>
+</html>

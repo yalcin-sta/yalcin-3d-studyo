@@ -1,0 +1,5 @@
+.vercel
+node_modules
+*.mp4
+*.webm
+__pycache__/
